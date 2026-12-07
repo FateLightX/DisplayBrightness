@@ -41,7 +41,7 @@ void users(IOService &root,bool onConsole,bool done,bool wrongKey=false){
 }
 void reset(){
  if(loginNotifier)loginNotifier->release();if(displayPublishNotifier)displayPublishNotifier->release();if(displayTerminationNotifier)displayTerminationNotifier->release();
- loginNotifier=nullptr;displayPublishNotifier=nullptr;displayTerminationNotifier=nullptr;loginRegistrationAttempted=false;
+ loginNotifier=nullptr;displayPublishNotifier=nullptr;displayTerminationNotifier=nullptr;
  loginGate=dbstate::LoginGate{};loginLastSignalTicks=0;loginSignalCount=0;
  admissions=0;cleanups=0;registrations=0;rejectRegistration=false;rejectPublish=false;rejectTermination=false;notifyWhileRegistering=false;
 }
@@ -79,13 +79,15 @@ int main(){
   reset();rejectRegistration=true;
   loginWorker(nullptr,nullptr);assert(!loginGate.allowed()&&admissions==0);
   assert(OSDynamicCast(OSString,service.getProperty("DisplayBrightnessStartupGate"))->value=="notifier-unavailable");
+ rejectRegistration=false;loginWorker(nullptr,nullptr);assert(loginGate.allowed()&&admissions==1&&registrations==2);
   reset();rejectPublish=true;
   loginWorker(nullptr,nullptr);assert(!loginGate.allowed()&&admissions==0);
+ rejectPublish=false;loginWorker(nullptr,nullptr);assert(loginGate.allowed()&&admissions==1);
   reset();rejectTermination=true;
   loginWorker(nullptr,nullptr);assert(loginGate.allowed()&&admissions==1);
   assert(OSDynamicCast(OSString,service.getProperty("DisplayBrightnessPendingCleanup"))->value=="on-display-event");
   reset();IOService::serviceRoot=nullptr;
-  loginWorker(nullptr,nullptr);assert(!loginRegistrationAttempted&&!loginGate.allowed());
+  loginWorker(nullptr,nullptr);assert(registrations==0&&!loginGate.allowed());
   IOService::serviceRoot=&service;loginWorker(nullptr,nullptr);assert(loginGate.allowed());
   reset();IOService::serviceRoot=nullptr;IORegistryEntry::root=nullptr;loginCall=nullptr;
  }

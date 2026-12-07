@@ -3,6 +3,7 @@
 namespace dbhw {
 struct LatestRequest {
  bool busy=false,pending=false,failed=false,stopped=false;
+ bool waitingForRetry=false;
  static constexpr unsigned maxAutomaticFailureRetries=2;
  unsigned desired=0;
  unsigned activeTarget=0;
@@ -19,6 +20,11 @@ struct LatestRequest {
   return true;
  }
  bool hasNewTarget()const{return pending&&desired!=activeTarget;}
+ template<class Cancel> bool advanceRetry(Cancel cancel){
+  if(!waitingForRetry||!hasNewTarget())return false;
+  waitingForRetry=false;
+  return cancel();
+ }
  unsigned take(){
   if(hasNewTarget())automaticFailureRetries=0;
   pending=false;activeTarget=desired;return activeTarget;
@@ -36,6 +42,12 @@ struct LatestRequest {
   if(pending && !stopped)return true;
   busy=false;return false;
  }
- void stop(){stopped=true;pending=false;busy=false;failed=true;}
+ bool defer(bool bootstrapCompleted=false){
+  waitingForRetry=false;
+  if(stopped)return false;
+  if(bootstrapCompleted)return complete(true);
+  pending=true;return true;
+ }
+ void stop(){stopped=true;pending=false;busy=false;failed=true;waitingForRetry=false;}
 };
 }

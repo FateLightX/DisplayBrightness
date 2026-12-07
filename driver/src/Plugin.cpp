@@ -18,12 +18,15 @@
 #include "Bootstrap.hpp"
 #include "BootstrapJournal.hpp"
 #include "BootstrapWindow.hpp"
+#include "BusAdmission.hpp"
+#include "DisplayUpdateGuard.hpp"
 #include "BootstrapPending.hpp"
 #include "LoginGate.hpp"
 #include "BootstrapSchedule.hpp"
 #include "VerifiedBrightness.hpp"
 #include "EndpointRequests.hpp"
 #include "EndpointRefresh.hpp"
+#include "ReplyMode.hpp"
 #include <IOKit/IOMessage.h>
 #include <IOKit/IOWorkLoop.h>
 #include <IOKit/IOTimerEventSource.h>
@@ -43,9 +46,9 @@ Update originalUpdate=nullptr;
 IntegerSet originalInteger=nullptr;
 FrameGate frameLock=nullptr,frameUnlock=nullptr;
 bool routesReady=false,uiRequested=false,edmRequested=false;
+bool dbBootGetOnly=false,dbTraceEnabled=false;
 using StartIO=IOReturn (*)(IOService *,IOI2CRequest *);
 StartIO startIO=nullptr;
-IOLock *probeSerial=nullptr;
 const char *ownerKey="DisplayBrightnessProbeRange";
 const char *simKey="DisplayBrightnessProbeSimulated";
 const char *paths[]={"/System/Library/Extensions/IOGraphicsFamily.kext/IOGraphicsFamily"};
@@ -192,7 +195,8 @@ bool update(IOService *s){
   auto *p=s->copyProperty("IODisplayParameters");parametersBefore=OSDynamicCast(OSDictionary,p)!=nullptr;
   if(p)p->release();
  }
- bool ok=originalUpdate(s);
+ bool ok=false;
+ {DisplayUpdateScope pause(s);ok=originalUpdate(s);}
  if(pilot(s)){
   if(!s->getProperty("DisplayBrightnessFirstUpdateUptimeNs")){
    UInt64 now=0,ns=0;clock_get_uptime(&now);absolutetime_to_nanoseconds(now,&ns);
@@ -206,14 +210,14 @@ bool update(IOService *s){
    if(p)p->release();
   }
   s->setProperty("DisplayBrightnessRequestProbeRouteReady",__atomic_load_n(&routesReady,__ATOMIC_ACQUIRE));
-  IOLog("DisplayBrightness: update display=%llu original=%d\n",s->getRegistryEntryID(),ok);
+  if(dbTraceEnabled)IOLog("DisplayBrightness: update display=%llu original=%d\n",s->getRegistryEntryID(),ok);
   if(enabled()){
    // Only the pre-registration declaration is synchronous. Hardware admission,
    // additional framebuffer gates and all DDC stay on the background worker.
-   declareEarlyEndpoint(s);
+   if(hardwareRequested&&!dbBootGetOnly)declareEarlyEndpoint(s);
    // Native handlers can return false before creating parameters. An uncached
    // display must still learn from hardware; the worker preserves native owners.
-   queueBootstrap(s);
+   if(hardwareRequested)queueBootstrap(s);
   }
  }
  return ok;
@@ -255,7 +259,7 @@ bool integer(IOService *s,OSDictionary *p,const OSSymbol *key,UInt32 value){
    if(property)property->release();if(owned)owned->release();
   }
  }
- IOLog("DisplayBrightness: UI request display=%llu value=%u accepted=%d hardwareQueued=%d\n",s?s->getRegistryEntryID():0ULL,value,accepted,queued);
+ if(dbTraceEnabled)IOLog("DisplayBrightness: UI request display=%llu value=%u accepted=%d hardwareQueued=%d\n",s?s->getRegistryEntryID():0ULL,value,accepted,queued);
  record(s,"DisplayBrightnessIntegerExit",seq,queued?"hardware-queued":(accepted?"simulated-accepted":"rejected"),key,true,value,accepted);
  return accepted; // Known synthetic requests NEVER enter native handlers.
 }
@@ -299,21 +303,25 @@ void hardwareInitFailed(const char *reason){
  if(admissionCall){thread_call_free(admissionCall);admissionCall=nullptr;}
  if(loginCall){thread_call_free(loginCall);loginCall=nullptr;}
  if(hardwareQueue){IOLockFree(hardwareQueue);hardwareQueue=nullptr;}
- if(probeSerial){IOLockFree(probeSerial);probeSerial=nullptr;}
+ auto *root=IOService::getServiceRoot();
+ if(root){root->setProperty("DisplayBrightnessDDCEnabled",false);root->setProperty("DisplayBrightnessReadOnlyProbe",false);}
  routeState(reason);
 }
 void begin(){
  routeState("bootstrap-entered");
  // Automatic capability probing is the only normal mode; -dboff is handled by Lilu.
- uiRequested=true;edmRequested=true;hardwareRequested=true;
- auto *root=IOService::getServiceRoot();if(root)root->setProperty("DisplayBrightnessStartupMode","automatic-brightness");
+ hardwareRequested=!checkKernelArgument("-dbnoddc");
+ dbBootGetOnly=hardwareRequested&&checkKernelArgument("-dbgetonly");
+ dbTraceEnabled=checkKernelArgument("-dbtrace");
+ uiRequested=true;edmRequested=hardwareRequested&&!dbBootGetOnly;
+ auto *root=IOService::getServiceRoot();if(root)root->setProperty("DisplayBrightnessStartupMode",!hardwareRequested?"hooks-only-no-ddc":(dbBootGetOnly?"get-only":"automatic-brightness"));
+ if(root){root->setProperty("DisplayBrightnessDDCEnabled",hardwareRequested);root->setProperty("DisplayBrightnessReadOnlyProbe",dbBootGetOnly);root->setProperty("DisplayBrightnessTraceEnabled",dbTraceEnabled);}
  if(root)root->setProperty("DisplayBrightnessStartupGate","waiting-console-observer");
  hardwareQueue=IOLockAlloc();if(!hardwareQueue){hardwareInitFailed("hardware-queue-unavailable");return;}
  retireCall=thread_call_allocate_with_options(retireWorker,nullptr,THREAD_CALL_PRIORITY_LOW,THREAD_CALL_OPTIONS_ONCE);
  admissionCall=thread_call_allocate_with_options(admissionWorker,nullptr,THREAD_CALL_PRIORITY_LOW,THREAD_CALL_OPTIONS_ONCE);
  loginCall=thread_call_allocate_with_options(loginWorker,nullptr,THREAD_CALL_PRIORITY_LOW,THREAD_CALL_OPTIONS_ONCE);
  if(!retireCall||!admissionCall||!loginCall){hardwareInitFailed("bootstrap-workers-unavailable");return;}
- probeSerial=IOLockAlloc();if(!probeSerial){hardwareInitFailed("hardware-serial-unavailable");return;}
  routeState("registering-callback");
  auto e=lilu.onKextLoad(&graphics,1,loaded);
  if(e!=LiluAPI::Error::NoError)routeState("callback-registration-failed");

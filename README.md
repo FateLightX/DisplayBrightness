@@ -4,7 +4,7 @@
 
 An experimental Lilu plugin that exposes external-monitor brightness through macOS display parameters and DDC/CI VCP 0x10.
 
-**Current version: 1.1.0, a test build that combines login-gated startup and verified native preferences with the endpoint-recovery work from upstream 0.0.42.** Local tests and build checks pass; this version has not been boot-tested. Login timing, sleep/wake recovery and startup performance need hardware validation.
+**Current version: 1.2.0, a test build that combines login-gated startup and verified native preferences with selected safety work from upstream 0.0.45.** Local tests and build checks pass; this version has not been boot-tested. Login timing, DDC deferral, sleep/wake recovery and startup performance need hardware validation.
 
 ## Requirements
 
@@ -28,8 +28,20 @@ These are intentional ABI limits. Other OS builds, GPUs, adapters, sleep/wake an
 - Probes one display per background visit, yielding between visits. Each display keeps its own bounded retry window; time spent waiting for login does not consume it. A fresh read replaces the historical value before requests are enabled. Earlier requests are discarded; cached values never enter the hardware request queue.
 - Rechecks identity, topology and the hardware range before writes, and verifies the result by reading it back.
 - Ignores inactive I2C interfaces and requires one unambiguous active path. After wake or connection churn, an initialized endpoint is re-probed before adjustments are accepted.
+- Defers DDC while a display update is active and for two seconds afterward. A changed update invalidates the old read cycle and resumes from the latest target.
+- Uses one slot-aware bus owner at a time. Waiting startup probes do not consume their probe window and keep their pending request until admission succeeds.
+- Retries the alternate simple/framed DDC reply mode during bounded startup probing and keeps the mode that produced a valid read.
 - Gives each brightness target its own bounded retry budget; repeating the same failed value cannot extend the cycle. A native provider taking over the brightness object retires the synthetic endpoint.
 - Preserves an existing native brightness provider. Invalid, unavailable or mismatched records fall back to hardware learning without a fabricated value.
+
+Diagnostic boot arguments:
+
+| Argument | Effect |
+| --- | --- |
+| `-dboff` | Disable the Lilu plugin. |
+| `-dbnoddc` | Keep hooks installed for inspection but disable DDC transport and synthetic publication. |
+| `-dbgetonly` | Perform one verified DDC read per display without publishing a writable slider. |
+| `-dbtrace` | Enable normal update and brightness-request log lines. |
 
 The login callback only signals a preallocated task; it never waits for hardware. Low-priority DDC work still acquires graphics locks, so asynchronous execution does not prove zero startup overhead. Login completion is not proof that the GPU is ready and cannot time out an in-flight AMD call. The cached value is historical: monitor-menu changes or another OS can make it differ from current hardware. No background helper or launch daemon is required. See [startup verification](docs/TROUBLESHOOTING.md#verify-login-gating-and-startup-performance).
 
@@ -42,7 +54,7 @@ python3 driver/test.py
 python3 driver/build.py --lilu /path/to/Lilu.kext --sdk /path/to/MacKernelSDK
 ```
 
-Output in `build/1.1.0/`: kext, matching dSYM, `DisplayBrightness-1.1.0-DEBUG.zip` and a build manifest. The ZIP includes both language READMEs, the design/troubleshooting guides and `ExportBootLog.command`. Building does not install or load the driver. See [artifact verification](docs/DEVELOPMENT.md#build-artifacts) for signature, UUID and checksum checks.
+Output in `build/1.2.0/`: kext, matching dSYM, `DisplayBrightness-1.2.0-DEBUG.zip` and a build manifest. The ZIP includes both language READMEs, the design/troubleshooting guides and `ExportBootLog.command`. Building does not install or load the driver. See [artifact verification](docs/DEVELOPMENT.md#build-artifacts) for signature, UUID and checksum checks.
 
 ## Install or roll back
 
@@ -53,7 +65,7 @@ Output in `build/1.1.0/`: kext, matching dSYM, `DisplayBrightness-1.1.0-DEBUG.zi
 
 To roll back, restore the previous kext or disable its entry. Adding `-dboff` to existing boot arguments also disables it after reboot; preserve unrelated arguments.
 
-### Upgrading to 1.1.0
+### Upgrading to 1.2.0
 
 | Previous version | Expected behavior |
 | --- | --- |
@@ -61,6 +73,7 @@ To roll back, restore the previous kext or disable its entry. Adding `-dboff` to
 | 0.0.32 | Reuses valid verified-history records. The first login and display registration replace the fixed 30-second DDC gate. |
 | 0.0.33 | Version renumbering; retains the same login gating and native preference format. |
 | 1.0.0 | Adds active-interface recovery, exact provider ownership and per-target retry budgets; the preference format is unchanged. |
+| 1.1.0 | Adds DDC update deferral, shared-bus admission, stopped-endpoint re-admission, reply-mode fallback and diagnostic boot arguments; the preference format is unchanged. |
 
 Replace the existing bundle once and confirm the loaded version after reboot. No cache reset, new boot argument or login helper is needed. Before login, a cached interface can exist, but hardware reads and writes remain gated.
 
@@ -68,7 +81,7 @@ A loaded kext or successful DDC read alone does not prove native sliders work. S
 
 ## Development
 
-Current validation covers **31 C++ tests and two source checks**, compilation/linking, ad-hoc signing and matching debug symbols. It does not substitute for a real boot, startup-performance, sleep/wake, hot-plug, persistence or display-control test.
+Current validation covers **35 C++ tests and two source checks**, ASan/UBSan, compilation/linking, ad-hoc signing and matching debug symbols. It does not substitute for a real boot, startup-performance, sleep/wake, hot-plug, persistence or display-control test.
 
 - [Design and test scope](docs/DEVELOPMENT.md)
 - [Version history](CHANGELOG.md)

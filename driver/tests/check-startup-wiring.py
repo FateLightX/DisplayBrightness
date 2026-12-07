@@ -24,8 +24,9 @@ def body(text, signature):
 
 update = body(plugin, 'bool update(IOService *s)')
 assert update.index('originalUpdate(s)') < update.index('declareEarlyEndpoint(s)') < update.index('queueBootstrap(s)')
+assert 'DisplayUpdateScope pause(s)' in update
 assert 'if(ok && enabled())' not in update
-assert 'if(enabled())' in update and '\n   queueBootstrap(s);' in update
+assert 'if(enabled())' in update and 'if(hardwareRequested)queueBootstrap(s);' in update
 assert 'if(ok' not in update, 'uncached displays must learn even if native doUpdate returns false'
 for forbidden in ('FrameScope', 'queueHardware(', 'publish(', 'IOSleep(', 'startIO('):
     assert forbidden not in update, f'doUpdate must defer {forbidden}'
@@ -48,6 +49,7 @@ assert 'submitBootstrap(schedule)' in submission
 assert 'requests.submit(' not in worker
 initialize = body(worker, 'bool initializeEndpoint(')
 assert initialize.index('publish(c->display,true,value)') < initialize.index('requests.initialized=true')
+assert initialize.index('if(dbBootGetOnly)') < initialize.index('publish(c->display,true,value)')
 publication = body(publication_source, 'bool publish(IOService *s,')
 assert 'if(ok && haveSeed){ok=seed<=100;if(ok)n->setValue(seed);}' in publication
 queue = body(admission_source, 'bool queueBootstrap(IOService *s)')
@@ -56,6 +58,7 @@ assert 'FrameScope' not in queue and 'startIO(' not in queue
 admission = body(admission_source, 'void admissionWorker(')
 assert admission.index('if(!loginGate.allowed())return;') < admission.index('bootstrapTurns.take(') < admission.index('FrameScope')
 assert admission.index('IOLockUnlock(hardwareQueue)') < admission.index('releaseTickets(removed,pruned)') < admission.index('if(!loginGate.allowed())return;')
+assert 'pendingBootstrap.peek(' in admission and 'pendingBootstrap.takeMatching(' in admission
 assert 'Exactly one initial-read visit' in admission
 schedule = body(admission_source, 'void scheduleAdmission(')
 assert schedule.index('if(!loginGate.allowed())return;') < schedule.index('IOLockLock(')
@@ -65,12 +68,15 @@ assert admission.index('display->getState()&kIOServiceRegisteredState') < admiss
 assert queue.index('prunePendingLocked(removed,s,fb)') < queue.index('rememberBootstrap(s,fb)')
 assert queue.index('IOLockUnlock(hardwareQueue)') < queue.index('releaseTickets(removed,pruned)')
 hardware = body(worker, 'void hardwareWorker(')
-assert hardware.index('if(!loginGate.allowed())return;') < hardware.index('requests.take()') < hardware.index('bootstrapWindow.begin(')
-assert hardware.index('bootstrapTurns.active!=slotIndex(c)') < hardware.index('requests.take()')
+assert hardware.index('if(!loginGate.allowed())return;') < hardware.index('admitVisit(') < hardware.index('requests.take()')
+assert hardware.index('bootstrapTurns.active!=slot') < hardware.index('requests.take()')
+assert 'updateGuard.ready(' in hardware and 'deferHardware(' in hardware
+assert 'live=live&&!c->retiring&&!c->reclaiming' in hardware
+assert 'c->requests.waitingForRetry=' in hardware
 assert 'if(!initialized)bootstrapTurns.finish(slotIndex(c),uptimeNanoseconds())' in hardware
 assert hardware.rindex('IOLockUnlock(hardwareQueue)') < hardware.rindex('scheduleAdmission()')
 io = body(worker, 'bool hardwareIO(')
-assert io.index('if(!loginGate.allowed())return false;') < io.index('FrameScope') < io.index('startIO(')
+assert io.index('if(!loginGate.allowed())return false;') < io.index('FrameScope') < io.index('cyclePermitted(') < io.index('startIO(')
 observer = body(console, 'IOReturn consoleSecurityChanged(')
 assert 'thread_call_enter(loginCall)' in observer
 for forbidden in ('IOLockLock(', 'setProperty(', 'copyProperty(', 'FrameScope', 'IOSleep(', 'startIO(', 'IOLog(', 'withCapacity', 'waitFor'):
@@ -79,6 +85,7 @@ assert body(console, 'bool pendingDisplayChanged(').strip() == '{\n requestPendi
 assert body(admission_source, 'void requestPendingCleanup(') == '{thread_call_enter(admissionCall);}'
 login = body(console, 'void loginWorker(')
 assert login.index('serviceRoot->registerInterest(') < login.index('IORegistryEntry::getRegistryRoot()') < login.index('copyProperty("IOConsoleUsers")')
+assert 'loginRegistrationAttempted' not in console
 assert '"kCGSSessionOnConsoleKey"' in login and '"kCGSessionLoginDoneKey"' in login
 assert '"kCGSSessionLoginDoneKey"' not in login
 assert login.index('if(!loginNotifier||!displayPublishNotifier)') < login.index('loginGate.observe(') < login.index('scheduleAdmission()')
@@ -89,7 +96,7 @@ assert (plugin+worker).count('THREAD_CALL_PRIORITY_LOW,THREAD_CALL_OPTIONS_ONCE'
 retire = body(worker, 'void retireWorker(')
 assert retire.index('thread_call_cancel_wait(call)') < retire.index('bootstrapTurns.cancel(') < retire.index('scheduleAdmission()')
 assert 'admissionWaitingForRetirement=false' in retire
-assert hardware.index('IOLockUnlock(probeSerial)') < hardware.index('if(ok){syncVerifiedState(c,sequence);persistVerifiedState(c,sequence);}')
+assert hardware.index('releaseHardwareBus(slot)') < hardware.index('if(ok){syncVerifiedState(c,sequence);persistVerifiedState(c,sequence);}')
 assert hardware.index('persistVerifiedState(c,sequence)') < hardware.rindex('IOLockLock(hardwareQueue)')
 restore = body(preferences, 'const char *readCachedBrightness(')
 assert restore.index('!loop->inGate()') < restore.index('loadVerifiedPreference(')
@@ -125,8 +132,20 @@ assert 'rememberBootstrap(s,fb,true)' in submission
 assert 'candidate.recoveryReadmit=true' in submission
 assert 'complete(ok||yielded,initialized,dbhw::LatestRequest::maxAutomaticFailureRetries)' in hardware
 assert 'DisplayBrightnessRequestRetries' in hardware
+assert 'DisplayBrightnessDDCGuardState' in worker
+assert 'DisplayBrightnessDDCDeferredCycles' in worker
+assert 'DisplayBrightnessHardwareReplyType' in worker
+assert 'probeSerial' not in plugin+worker
+assert 'admitVisit(' in hardware and 'releaseHardwareBus(slot)' in hardware
+assert 'busAdmission.parked(index)' in submission
+assert '-dbnoddc' in plugin and '-dbgetonly' in plugin and '-dbtrace' in plugin
+assert 'DisplayBrightnessReadOnlyVerified' in worker
+assert '(!bootstrap&&dbBootGetOnly)' in submission
+assert 'pendingRetryUntilNs' in admission_source
+assert 'if(!dbBootGetOnly){publish(' in admission_source
 exporter = (root.parent / 'ExportBootLog.command').read_text()
 for evidence in ('I2CActiveCount', 'EndpointRefresh', 'RequestRetries',
+                 'DDCGuardState', 'DeferredCycles', 'HardwareReplyType',
                  'GPU hang', 'GPU reset', 'Kernel-*.panic'):
     assert evidence in exporter, f'exporter missing {evidence}'
-print('startup/cache wiring: login-only admission and I/O; signal-only observer; serialized workers; fair bootstrap turns; cache-only early UI; verified persistence and lock order')
+print('startup/cache wiring: login-only admission, update deferral, bus admission, reply fallback and verified persistence pass')

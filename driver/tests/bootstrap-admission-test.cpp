@@ -17,12 +17,14 @@ Call admission,work[dbcompat::endpointCapacity];
 thread_call_t admissionCall=&admission;
 void thread_call_enter(Call *call){if(call!=admissionCall){assert(locked&&!frameDepth);++hardwareDispatches;}call->pending=true;call->due=now;}
 void thread_call_enter_delayed(Call *call,UInt64 deadline){assert(locked);call->pending=true;call->due=deadline;}
+bool thread_call_cancel(Call *call){if(!call->pending)return false;call->pending=false;return true;}
 constexpr int kMillisecondScale=1;
 void clock_interval_to_deadline(unsigned ms,int,UInt64 *out){*out=now+static_cast<UInt64>(ms)*1000000ULL;}
 UInt64 uptimeNanoseconds(){return now;}
 dbstate::LoginGate loginGate;
 void requestLoginCheck(){if(!loginGate.allowed())++loginChecks;}
-bool hardwareRequested=true,startIO=true;
+bool hardwareRequested=true,startIO=true,dbBootGetOnly=false;
+bool rejectHardware=false;
 bool hasClass(IOService *s,const char *name){return s&&!strcmp(s->className,name);}
 struct FrameScope {
  IOService *frameService=nullptr;
@@ -38,6 +40,7 @@ bool queueHardware(IOService *,IOService *,UInt32,bool,bool);
 #include "../src/BootstrapAdmission.inc"
 bool queueHardware(IOService *s,IOService *,UInt32 value,bool bootstrap,bool recovery){
  assert(frameDepth&&!locked&&loginGate.allowed()&&bootstrap&&value==0);
+ if(rejectHardware)return false;
  IOLockLock(hardwareQueue);
  unsigned i=0;
  for(;i<dbcompat::endpointCapacity;i++)if(hardwareSlots[i].display==s)break;
@@ -90,6 +93,9 @@ int main(){
   assert(!admission.pending&&!pendingBootstrap.any());
   const auto dispatched=hardwareDispatches;
   assert(queueBootstrap(&b.display));run();assert(!admission.pending&&hardwareDispatches==dispatched);
+  assert(queueBootstrap(&b.display));rejectHardware=true;run();
+  assert(pendingBootstrap.any()&&admission.pending&&admission.due==now+1000000000ULL);
+  rejectHardware=false;run();assert(!pendingBootstrap.any());assert(!admission.pending);
   // A changed parent replaces an active old ticket before a full queue rejects it.
   admissionWaitingForRetirement=true;
   assert(queueBootstrap(&b.display)&&queueBootstrap(&d.display));assert(!admission.pending);

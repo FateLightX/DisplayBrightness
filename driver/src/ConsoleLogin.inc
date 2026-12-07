@@ -1,7 +1,6 @@
 dbstate::LoginGate loginGate;
 thread_call_t loginCall=nullptr;
 IONotifier *loginNotifier=nullptr,*displayPublishNotifier=nullptr,*displayTerminationNotifier=nullptr;
-bool loginRegistrationAttempted=false;
 UInt64 loginLastSignalTicks=0,loginSignalCount=0;
 void scheduleAdmission();
 void requestPendingCleanup();
@@ -27,17 +26,19 @@ void loginWorker(thread_call_param_t,thread_call_param_t){
  if(loginGate.allowed())return;
  auto *serviceRoot=IOService::getServiceRoot();
  if(!serviceRoot)return; // A later display/route event retries; never wait in boot.
- if(!loginRegistrationAttempted){
-  loginRegistrationAttempted=true;
+ if(!loginNotifier){
   loginNotifier=serviceRoot->registerInterest(gIOConsoleSecurityInterest,consoleSecurityChanged,nullptr,nullptr);
+ }
+ if(!displayPublishNotifier||!displayTerminationNotifier){
   auto *matching=IOService::serviceMatching("AppleDisplay");
   if(matching){
-   displayPublishNotifier=IOService::addMatchingNotification(gIOFirstPublishNotification,matching,pendingDisplayChanged,nullptr,nullptr);
-   displayTerminationNotifier=IOService::addMatchingNotification(gIOTerminatedNotification,matching,pendingDisplayChanged,nullptr,nullptr);
+   if(!displayPublishNotifier)displayPublishNotifier=IOService::addMatchingNotification(gIOFirstPublishNotification,matching,pendingDisplayChanged,nullptr,nullptr);
+   if(!displayTerminationNotifier)displayTerminationNotifier=IOService::addMatchingNotification(gIOTerminatedNotification,matching,pendingDisplayChanged,nullptr,nullptr);
    matching->release();
   }
-  serviceRoot->setProperty("DisplayBrightnessPendingCleanup",displayTerminationNotifier?"termination-notification":"on-display-event");
  }
+ if(loginNotifier||displayPublishNotifier||displayTerminationNotifier)
+  serviceRoot->setProperty("DisplayBrightnessPendingCleanup",displayTerminationNotifier?"termination-notification":"on-display-event");
  if(!loginNotifier||!displayPublishNotifier){serviceRoot->setProperty("DisplayBrightnessStartupGate","notifier-unavailable");return;}
  // The notification is installed on the IOService root, but IOConsoleUsers
  // belongs to the IORegistry root. Inspect a retained, current snapshot AFTER

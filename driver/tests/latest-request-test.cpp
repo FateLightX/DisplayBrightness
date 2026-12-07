@@ -29,5 +29,12 @@ int main(){
  assert(bounded.submit(10,start)&&start);assert(bounded.take()==10);
  assert(bounded.complete(false,true,2));assert(bounded.busy);
  assert(bounded.take()==10);assert(bounded.complete(false,true,2));
+ dbhw::LatestRequest deferred;deferred.submit(20,start);assert(deferred.take()==20);
+ assert(deferred.defer()&&deferred.busy&&deferred.pending&&!deferred.failed);
+ assert(deferred.take()==20);assert(!deferred.complete(true));
+ assert(deferred.submit(30,start)&&start);assert(deferred.defer(true));assert(deferred.take()==30);assert(!deferred.complete(true));
+ dbhw::LatestRequest retry;assert(retry.submit(20,start));assert(retry.take()==20);retry.waitingForRetry=true;
+ assert(retry.submit(30,start)&&!start);bool cancelled=false;
+ assert(retry.advanceRetry([&](){cancelled=true;return true;}));assert(cancelled&&!retry.waitingForRetry);
  puts("unlimited normal requests; automatic startup recovery; same-target retry budget; new-target recovery; latest target pass");
 }

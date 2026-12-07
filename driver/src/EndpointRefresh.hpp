@@ -22,14 +22,17 @@ enum class Refresh { Keep, Retire, Reprobe };
 // ownership and display-mode replacement.
 inline Refresh endpointRefresh(bool initialized,bool stopped,bool sameBinding,
  bool sameInterface,bool sameRange,bool foreignBrightness,bool enabled,
- bool bootstrapPending,bool usableInterface){
+ bool bootstrapPending=false,bool usableInterface=false){
  if(!enabled){
-  if(!initialized || bootstrapPending)return Refresh::Keep;
-  return stopped||!sameBinding||!sameInterface||!sameRange||!usableInterface
+  bool needsProbe=!sameRange||(usableInterface&&(!sameInterface||stopped));
+  bool replacedAfterFailure=!initialized&&stopped&&usableInterface&&
+   (!sameBinding||!sameInterface);
+  return !foreignBrightness&&((initialized&&(!sameBinding||needsProbe))||replacedAfterFailure)
    ?Refresh::Reprobe:Refresh::Keep;
  }
  if(foreignBrightness)return Refresh::Retire;
- if(!sameBinding || !sameInterface || (initialized && (stopped || !sameRange)))
+ if(!sameBinding||(!sameInterface&&(initialized||(!bootstrapPending&&usableInterface)))||
+    (initialized&&(stopped||!sameRange)))
   return Refresh::Reprobe;
  return Refresh::Keep;
 }

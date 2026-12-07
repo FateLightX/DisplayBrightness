@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.0
+
+- Backport the useful safety work from upstream DisplayBrightness 0.0.45 without replacing the local login-gated and verified-preference architecture.
+- Defer DDC while `IODisplay::doUpdate` is active and for two seconds afterward. A changed update generation invalidates an in-flight read before its later checkpoints, while the latest brightness target remains pending.
+- Add slot-aware bus admission so startup rounds begin only after a worker owns the shared DDC path. Parked requests retain their ticket and resume when the owner releases the bus.
+- Preserve pending admission tickets until actual admission succeeds, bound temporary retries, cancel stale 50 ms admission timers, and recover stopped uninitialized endpoints when a usable I2C replacement appears.
+- Prevent a retiring worker from re-scheduling itself after callback cancellation and explicitly retire disconnected callbacks.
+- Add simple/framed DDC reply-mode fallback during the bounded startup window, while keeping the verified mode after publication.
+- Add `-dbnoddc`, `-dbgetonly` and `-dbtrace` diagnostic boot arguments. The read-only mode performs one verified read per display and never publishes a synthetic slider.
+- Retry missing console/login and display notifiers on later login checks instead of disabling the feature until reboot after one transient allocation failure.
+- Expand the boot report with DDC deferral, reply-type, retry and endpoint state diagnostics.
+- Validation: 35 C++ tests, two source checks, ASan/UBSan, kext compilation/linking, ad-hoc signature, ZIP integrity and matching dSYM. No live boot, sleep/wake or hot-plug result is claimed.
+
 ## 1.1.0
 
 - Import the hardware-side recovery improvements present in upstream DisplayBrightness 0.0.42 while retaining local login gating, verified native preferences and fair startup admission.

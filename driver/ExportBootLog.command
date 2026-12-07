@@ -68,7 +68,7 @@ binary="$graphics/IOGraphicsFamily"
     echo
     echo '[DisplayBrightness plugin state]'
     /usr/sbin/ioreg -r -c IOPlatformExpertDevice -d 1 -l -w 0 2>/dev/null |
-        /usr/bin/awk '/"DisplayBrightness(RequestProbeRouting|RequestProbeVersion|GraphicsProfile|StartupMode|StartupGate|HDRRecoveryEnabled|CacheBackend)" =/'
+        /usr/bin/awk '/"DisplayBrightness(RequestProbeRouting|RequestProbeVersion|GraphicsProfile|StartupMode|StartupGate|DDCEnabled|ReadOnlyProbe|TraceEnabled|HDRRecoveryEnabled|CacheBackend)" =/'
     echo
     echo '[Display class counts; system-wide]'
     for display_class in AppleDisplay AppleBacklightDisplay IOFramebufferI2CInterface; do
@@ -84,7 +84,7 @@ binary="$graphics/IOGraphicsFamily"
     /usr/sbin/ioreg -r -c IOFramebuffer -d 4 -l -w 0 |
         /usr/bin/awk '
             /^\+-o |\+-o .*<class (IOFramebufferI2CInterface|IODisplayConnect|AppleBacklightDisplay|AppleDisplay),/ { print; next }
-            /"(IOI2CTransactionTypes|DisplayBrightness(I2CActiveCount|InterfaceState|EndpointRefresh|RequestRetries|BootstrapState|BootstrapAttemptCount|HardwareState|HardwareOperation|HardwareReplyType|HardwareActual|HardwareMaximum|HardwareTransportResult|HardwareRequestResult|HardwareVerified|CacheSaveState|CacheCurrent|CacheMaximum|EarlyDeclarationFirstReason|EarlyDeclarationLastReason))" =/ { print }
+            /"(IOI2CTransactionTypes|DisplayBrightness(I2CActiveCount|InterfaceState|EndpointRefresh|EndpointSnapshot|RequestRetries|DDCGuardState|DDCGuardGeneration|DDCGuardUntilUptimeNs|DDCDeferredCycles|ReadOnlyVerified|BootstrapState|BootstrapAttemptCount|BootstrapHistory|HardwareState|HardwareOperation|HardwareReplyType|HardwareActual|HardwareMaximum|HardwareTransportResult|HardwareRequestResult|HardwareVerified|CacheSaveState|CacheCurrent|CacheMaximum|EarlyDeclarationFirstReason|EarlyDeclarationLastReason))" =/ { print }
         '
     echo
     echo '[DisplayBrightness kernel logs from the past 24 hours]'

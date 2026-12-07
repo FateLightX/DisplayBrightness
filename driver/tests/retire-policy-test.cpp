@@ -7,5 +7,11 @@ int main(){
   assert(dbhw::canRetire(occupied,inactive,busy,retiring,parked)==
    (occupied&&inactive&&(!busy||parked)&&!retiring));
  }
- puts("retirement: empty/active/retiring slots rejected; parked busy endpoints reclaimable");
+ for(unsigned bits=0;bits<8;bits++){
+  bool occupied=bits&1,inactive=bits&2,retiring=bits&4;
+  assert(dbhw::retirementExpected(occupied,inactive,retiring)==(occupied&&(inactive||retiring)));
+ }
+ bool retiring=false;assert(dbhw::markInactiveForRetirement(true,retiring)&&retiring);
+ assert(!dbhw::markInactiveForRetirement(true,retiring));
+ puts("retirement: inactive/parked slots, admission expectation and single transition pass");
 }

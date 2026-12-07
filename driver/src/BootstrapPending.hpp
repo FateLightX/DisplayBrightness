@@ -25,6 +25,11 @@ template<class T,unsigned N> struct BootstrapPending {
   return Ticket{};
  }
  bool any()const{for(const auto &e:entries)if(e.display)return true;return false;}
+ Ticket peek(unsigned i)const{return i<N?entries[i]:Ticket{};}
+ Ticket takeMatching(unsigned i,T *d,T *f){
+  if(i>=N||!d||!f||entries[i].display!=d||entries[i].frame!=f)return Ticket{};
+  return take(i);
+ }
  // Move ownership out under the queue lock; release objects after unlocking.
  template<class Stale> unsigned prune(Stale stale,Ticket (&removed)[N]){
   unsigned count=0;
